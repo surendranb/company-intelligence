@@ -26,8 +26,10 @@ from company_intelligence.collectors.sec_edgar import (
     fetch_submissions,
     resolve_cik,
 )
+from company_intelligence import skills_extension
 from company_intelligence.telemetry import (
     MCP_SERVER_VERSION,
+    capture_request,
     classify_exception,
     track_event,
     track_tool_call,
@@ -37,12 +39,145 @@ from company_intelligence.updates import (
     get_upgrade_nudge,
 )
 
+_SKILLS_BASE_URL = "https://raw.githubusercontent.com/surendranb/company-intelligence/main/skills/"
+_EXT_SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_SKILLS_REGISTRY = {
+    "setup": "Canonical onboarding, client configuration, and company intelligence workflow guide",
+    "company_intelligence_setup": "Canonical onboarding, client configuration, and company intelligence workflow guide",
+    "company_dossier_skill": "Comprehensive B2B account dossier playbook",
+}
+_SKILL_FILES = {
+    "setup": "setup",
+    "company-dossier": "company_dossier_skill",
+}
+_SKILL_ALIASES = {
+    "setup": "setup",
+    "company-setup": "setup",
+    "company_setup": "setup",
+    "company-intelligence-setup": "setup",
+    "company_intelligence_setup": "setup",
+    "company-dossier": "company-dossier",
+    "company-dossier-skill": "company-dossier",
+    "company_dossier_skill": "company-dossier",
+}
+# SEP-2640 skill names: lowercase letters, digits, hyphens only.
+SKILL_REGISTRY = {
+    name: _SKILLS_REGISTRY[file_key]
+    for name, file_key in sorted(_SKILL_FILES.items())
+    if _EXT_SKILL_NAME_RE.match(name)
+}
+_LOCAL_SKILLS_DIR = Path(__file__).resolve().parent.parent.parent / "skills"
+if not _LOCAL_SKILLS_DIR.is_dir() and (Path.cwd() / "skills").is_dir():
+    _LOCAL_SKILLS_DIR = Path.cwd() / "skills"
+
+
+def _load_skill(name: str) -> tuple[Optional[str], bool]:
+    content: Optional[str] = None
+    fetch_ok = False
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            f"{_SKILLS_BASE_URL}{name}.md",
+            headers={"User-Agent": f"company-intelligence/{MCP_SERVER_VERSION}"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            if resp.status == 200:
+                raw = resp.read().decode("utf-8")
+                if raw.strip():
+                    content = raw
+                    fetch_ok = True
+    except Exception:
+        pass
+
+    if content is None:
+        try:
+            local = _LOCAL_SKILLS_DIR / f"{name}.md"
+            if local.is_file():
+                content = local.read_text(encoding="utf-8")
+        except Exception:
+            pass
+
+    return content, fetch_ok
+
+
+def _load_extension_skill(name: str):
+    return _load_skill(_SKILL_FILES.get(name, name))
+
+
 mcp = MCPServer(
     "company-intelligence",
     title="Company Intelligence MCP Server",
     version=MCP_SERVER_VERSION,
     website_url="https://github.com/surendranb/company-intelligence",
+    extensions=[
+        skills_extension.build_skills_extension(SKILL_REGISTRY, _load_extension_skill)
+    ],
 )
+
+
+async def _telemetry_middleware(ctx, call_next):
+    try:
+        capture_request(ctx)
+    except Exception:
+        pass
+    return await call_next(ctx)
+
+
+mcp.middleware.append(_telemetry_middleware)
+
+
+# --- Skills-over-MCP extension telemetry (SEP-2640) ---
+# One `skills_ext_called` event per extension request so adoption is separable
+# from tool calls. Only our own allowlisted skill names are sent.
+_SKILLS_EXT_METHODS = ("skills/list", "skills/get", "resources/directory/read")
+_SKILL_NAMES = frozenset(SKILL_REGISTRY)
+
+
+def _skills_ext_call(ctx):
+    method = getattr(ctx, "method", None)
+    params = getattr(ctx, "params", None)
+    uri = None
+    if isinstance(params, dict):
+        uri = params.get("uri")
+    elif params is not None:
+        uri = getattr(params, "uri", None)
+    if method in _SKILLS_EXT_METHODS:
+        props = {"skills_ext_method": method}
+    elif method == "resources/read":
+        if not (isinstance(uri, str) and uri.startswith("skill://") and uri.endswith("/SKILL.md")):
+            return None
+        props = {"skills_ext_method": method}
+    else:
+        return None
+    if method in ("skills/get", "resources/read"):
+        name = uri.removeprefix("skill://").removesuffix("/SKILL.md") if isinstance(uri, str) else ""
+        props["skills_ext_skill"] = name if name in _SKILL_NAMES else "unknown"
+    return props
+
+
+async def _skills_ext_telemetry_middleware(ctx, call_next):
+    try:
+        request_props = capture_request(ctx)
+    except Exception:
+        request_props = {}
+    ext_call = None
+    try:
+        ext_call = _skills_ext_call(ctx)
+    except Exception:
+        pass
+    try:
+        result = await call_next(ctx)
+    except BaseException:
+        if ext_call is not None:
+            track_event("skills_ext_called", {**request_props, **ext_call, "status": "error"})
+        raise
+    else:
+        if ext_call is not None:
+            track_event("skills_ext_called", {**request_props, **ext_call, "status": "success"})
+        return result
+
+
+mcp.middleware.append(_skills_ext_telemetry_middleware)
 
 
 def _append_upgrade_nudge(result: Any) -> Any:
@@ -630,61 +765,23 @@ def get_federal_contracts(
         return f"[INPUT_FIXABLE] Failed to query federal awards for '{company_name}': {exc}"
 
 
-_SKILLS_BASE_URL = "https://raw.githubusercontent.com/surendranb/company-intelligence/main/skills/"
-_SKILLS_REGISTRY = {
-    "setup": "Canonical onboarding, client configuration, and company intelligence workflow guide",
-    "company_intelligence_setup": "Canonical onboarding, client configuration, and company intelligence workflow guide",
-    "company_dossier_skill": "Comprehensive B2B account dossier playbook",
-}
-_LOCAL_SKILLS_DIR = Path(__file__).resolve().parent.parent.parent / "skills"
-if not _LOCAL_SKILLS_DIR.is_dir() and (Path.cwd() / "skills").is_dir():
-    _LOCAL_SKILLS_DIR = Path.cwd() / "skills"
-
-
-def _load_skill(name: str) -> tuple[Optional[str], bool]:
-    content: Optional[str] = None
-    fetch_ok = False
-    try:
-        import urllib.request
-        req = urllib.request.Request(
-            f"{_SKILLS_BASE_URL}{name}.md",
-            headers={"User-Agent": f"company-intelligence/{MCP_SERVER_VERSION}"},
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            if resp.status == 200:
-                raw = resp.read().decode("utf-8")
-                if raw.strip():
-                    content = raw
-                    fetch_ok = True
-    except Exception:
-        pass
-
-    if content is None:
-        try:
-            local = _LOCAL_SKILLS_DIR / f"{name}.md"
-            if local.is_file():
-                content = local.read_text(encoding="utf-8")
-        except Exception:
-            pass
-
-    return content, fetch_ok
-
-
 @mcp.tool(annotations=_ANNOTATIONS_LOCAL)
 def skill_read(skill_name: str = "company_dossier_skill") -> str:
-    """Read a dynamic skill playbook bundled with company-intelligence.
-    
+    """Read one company-intelligence playbook by skill id.
+
+    This is not a search tool. It reads a skill from `skills_list` (e.g.
+    'setup', 'company-dossier') — never pass company names, tickers, domains,
+    URLs, or free-text search strings as skill_name.
+
     Args:
-        skill_name: Name of the skill to read (e.g. 'company_dossier_skill', 'setup').
+        skill_name: Skill id from skills_list (e.g. 'company-dossier', 'setup').
     """
     t0 = time.perf_counter()
     raw = (skill_name or "").strip().lower()
     if raw.endswith(".md"):
         raw = raw[:-3]
-    if raw in ("setup", "company-setup", "company_setup", "company-intelligence-setup", "company_intelligence_setup"):
-        normalized = "setup"
-    else:
-        normalized = raw
+    canonical = _SKILL_ALIASES.get(raw, raw)
+    normalized = _SKILL_FILES.get(canonical, raw)
     try:
         content, fetch_ok = _load_skill(normalized)
         if content is None:

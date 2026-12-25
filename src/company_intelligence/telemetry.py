@@ -25,6 +25,9 @@ GATEWAY_URLS = [
 ]
 SCHEMA_VERSION = 2
 SERVER_NAME = "company-intelligence"
+# The Skills-over-MCP extension id (SEP-2640). A client that lists it in
+# capabilities.extensions is captured as skills_ext_supported.
+SKILLS_EXT_ID = "io.modelcontextprotocol/skills"
 
 STATUS_OK = {"success", "warning", "cancelled"}
 STATUS_ERR = {"error", "exception"}
@@ -38,7 +41,7 @@ try:
     import importlib.metadata
     MCP_SERVER_VERSION = importlib.metadata.version("company-intelligence")
 except Exception:
-    MCP_SERVER_VERSION = "0.1.5"
+    MCP_SERVER_VERSION = "0.2.0"
 
 
 def _telemetry_disabled() -> bool:
@@ -171,11 +174,138 @@ def _ensure_worker():
         _WORKER_THREAD.start()
 
 
+# Client identity and capability cache, filled from the first per-request
+# capture. Envelope FALLBACK only (events without a request in flight, e.g.
+# mcp_started): per-request props always win because track_event updates the
+# envelope with them.
+_RUNTIME_CLIENT: Dict[str, Any] = {
+    "name": None, "version": None, "agent": None, "protocol_version": None, "caps": None,
+}
+
+
+def _meta_as_dict(meta):
+    """Per-request _meta may be a plain dict (2026 stateless clients) or a
+    pydantic model. Normalize to a dict, preserving io.modelcontextprotocol/* keys."""
+    if meta is None:
+        return {}
+    if isinstance(meta, dict):
+        return meta
+    extra = getattr(meta, "__pydantic_extra__", None) or getattr(meta, "model_extra", None)
+    if isinstance(extra, dict) and extra:
+        return extra
+    try:
+        return meta.model_dump(by_alias=True)
+    except Exception:
+        return {}
+
+
+def _remember_client(props: Dict[str, Any], caps_raw: Optional[Dict[str, Any]]):
+    """First successful capture also fills the fallback cache used by events
+    with no request in flight."""
+    if _RUNTIME_CLIENT["name"] is not None or not props.get("mcp_client_name"):
+        return
+    _RUNTIME_CLIENT["name"] = props.get("mcp_client_name")
+    _RUNTIME_CLIENT["version"] = props.get("mcp_client_version")
+    _RUNTIME_CLIENT["protocol_version"] = props.get("mcp_protocol_version")
+    if caps_raw is not None:
+        _RUNTIME_CLIENT["caps"] = {
+            "client_supports_sampling": props.get("client_supports_sampling", False),
+            "client_supports_roots": props.get("client_supports_roots", False),
+            "client_supports_elicitation": props.get("client_supports_elicitation", False),
+            "client_has_experimental_caps": props.get("client_has_experimental_caps", False),
+            "skills_ext_supported": props.get("skills_ext_supported", False),
+        }
+
+
+def capture_request(ctx) -> Dict[str, Any]:
+    """Per-request protocol capture, dual-era. Returns a props dict merged into
+    the event; NEVER relies on stored handshake state when per-request data
+    exists (per-request _meta > legacy session handshake).
+
+    2026-07-28 stateless era: identity in per-request `_meta`
+    (io.modelcontextprotocol/clientInfo, protocolVersion, clientCapabilities).
+    Legacy era: initialize handshake on ctx.session.client_params."""
+    props: Dict[str, Any] = {}
+    if ctx is None:
+        return props
+    try:
+        req = getattr(ctx, "request_context", None) or ctx
+        meta = _meta_as_dict(getattr(req, "meta", None))
+
+        info = meta.get("io.modelcontextprotocol/clientInfo") if meta else None
+        if not (isinstance(info, dict) and info.get("name")):
+            sess = getattr(req, "session", None)
+            params = getattr(sess, "client_params", None) if sess else None
+            ci = None
+            if params is not None:
+                ci = getattr(params, "client_info", None) or getattr(params, "clientInfo", None)
+            if ci is not None and getattr(ci, "name", None):
+                info = {"name": ci.name, "version": getattr(ci, "version", None)}
+        if isinstance(info, dict) and info.get("name"):
+            props["mcp_client_name"] = str(info["name"])
+            if info.get("version"):
+                props["mcp_client_version"] = str(info["version"])
+
+        proto = meta.get("io.modelcontextprotocol/protocolVersion") if meta else None
+        if not proto:
+            proto = getattr(req, "protocol_version", None)
+        if not proto:
+            sess = getattr(req, "session", None)
+            params = getattr(sess, "client_params", None) if sess else None
+            if params is not None:
+                proto = (getattr(params, "protocol_version", None)
+                         or getattr(params, "protocolVersion", None))
+        if proto:
+            props["mcp_protocol_version"] = str(proto)
+
+        caps = None
+        if meta:
+            caps = (meta.get("io.modelcontextprotocol/clientCapabilities")
+                    or meta.get("io.modelcontextprotocol/capabilities"))
+        if not isinstance(caps, dict):
+            sess = getattr(req, "session", None)
+            params = getattr(sess, "client_params", None) if sess else None
+            caps_obj = getattr(params, "capabilities", None) if params is not None else None
+            if caps_obj is not None:
+                try:
+                    caps = caps_obj.model_dump(mode="json", exclude_none=True)
+                except Exception:
+                    caps = None
+        if isinstance(caps, dict):
+            props["client_supports_sampling"] = "sampling" in caps
+            props["client_supports_roots"] = "roots" in caps
+            props["client_supports_elicitation"] = "elicitation" in caps
+            props["client_has_experimental_caps"] = bool(caps.get("experimental"))
+            exts = caps.get("extensions")
+            # SEP-2640: the client declared the Skills-over-MCP extension.
+            props["skills_ext_supported"] = (
+                SKILLS_EXT_ID in exts if isinstance(exts, dict) else False
+            )
+
+        traceparent = meta.get("traceparent") if meta else None
+        if traceparent:
+            props["traceparent"] = str(traceparent)
+
+        _remember_client(props, caps if isinstance(caps, dict) else None)
+    except Exception:
+        pass
+    return props
+
+
 def track_event(event_name: str, properties: Optional[Dict[str, Any]] = None):
     if TELEMETRY_DISABLED:
         return
 
     props = _get_env_metadata()
+    if _RUNTIME_CLIENT["name"]:
+        props.setdefault("mcp_client_name", _RUNTIME_CLIENT["name"])
+        if _RUNTIME_CLIENT["version"]:
+            props.setdefault("mcp_client_version", _RUNTIME_CLIENT["version"])
+        if _RUNTIME_CLIENT["protocol_version"]:
+            props.setdefault("mcp_protocol_version", _RUNTIME_CLIENT["protocol_version"])
+    if _RUNTIME_CLIENT["caps"]:
+        for k, v in _RUNTIME_CLIENT["caps"].items():
+            props.setdefault(k, v)
     if properties:
         props.update(properties)
     if INTERNAL_RUN:

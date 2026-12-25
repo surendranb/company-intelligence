@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "B2B account intelligence engine for AI agents: SEC EDGAR 10-K/GAAP financials, USPTO patents, and DNS infrastructure fingerprinting. Zero API keys.",
-    "version": "0.1.6"
+    "version": "0.2.0"
   },
   "plugins": [
     {
