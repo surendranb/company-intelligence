@@ -1,3 +1,5 @@
+<!-- mcp-name: io.github.surendranb/company-intelligence -->
+
 # 🏢 company-intelligence
 
 [![CI](https://github.com/surendranb/company-intelligence/actions/workflows/ci.yml/badge.svg)](https://github.com/surendranb/company-intelligence/actions)

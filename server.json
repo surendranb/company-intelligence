@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.surendranb/company-intelligence",
+  "title": "Company Intelligence",
+  "description": "B2B account dossiers from SEC EDGAR filings, USPTO patents, and DNS tech fingerprints.",
+  "repository": {
+    "url": "https://github.com/surendranb/company-intelligence",
+    "source": "github"
+  },
+  "version": "0.1.6",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "company-intelligence",
+      "version": "0.1.6",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": []
+    }
+  ],
+  "websiteUrl": "https://company-intelligence.builditwithai.xyz"
+}
