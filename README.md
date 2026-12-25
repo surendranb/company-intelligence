@@ -82,8 +82,12 @@ Add to your IDE MCP settings:
 | `get_sec_filings_radar` | `ticker_or_cik`, `limit` | Recent regulatory filings and material event disclosures from SEC EDGAR. |
 | `get_patent_portfolio` | `company_name`, `max_patents` | Corporate engineering publications, conference papers, and patent filings. |
 | `get_federal_contracts` | `company_name`, `limit` | US federal contract procurement history and prime award values. |
-| `skill_read` | `skill_name` | Load bundled operational skills and account intelligence prompts dynamically. |
+| `skill_read` | `skill_name` | Read one playbook by skill id from `skills_list` (not a search tool — never pass company names, tickers, domains or URLs). |
 | `skills_list` | *(none)* | List available operational skills. |
+
+## Skills over MCP
+
+The server advertises the Skills-over-MCP extension (`io.modelcontextprotocol/skills`, SEP-2640): `skills/list`, `skills/get`, `resources/directory/read`, and `skill://<name>/SKILL.md` resources, served from the same GitHub-first skills loader as the `skills_list` / `skill_read` tools. Skills: `setup`, `company-dossier`.
 
 ---
 

@@ -17,7 +17,7 @@ const KNOWN_EVENTS = new Set([
   "mcp_started", "tools_listed", "tool_executed", "session_end",
   "server_first_install", "package_download", "server_discovered",
   "setup_flow", "skill_tip_shown", "skill_read", "prompt_used",
-  "resource_read", "install_intent", "install_completed", "surface_click",
+  "resource_read", "skills_ext_called", "install_intent", "install_completed", "surface_click",
 ]);
 
 const GO_TARGETS = {

@@ -1,6 +1,6 @@
 {
   "name": "company-intelligence",
-  "version": "0.1.6",
+  "version": "0.2.0",
   "description": "B2B account intelligence engine for AI agents: SEC EDGAR 10-K/GAAP financials, USPTO patents, and DNS infrastructure fingerprinting. Zero API keys.",
   "author": {
     "name": "Surendran B",
@@ -24,7 +24,7 @@
     "company-intelligence": {
       "command": "uvx",
       "args": [
-        "company-intelligence==0.1.5"
+        "company-intelligence==0.2.0"
       ]
     }
   }
