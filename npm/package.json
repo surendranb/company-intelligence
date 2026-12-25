@@ -27,5 +27,6 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/surendranb/company-intelligence.git"
-  }
+  },
+  "mcpName": "io.github.surendranb/company-intelligence"
 }
