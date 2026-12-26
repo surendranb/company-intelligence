@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "intel": {
+      "command": "uvx",
+      "args": [
+        "company-intelligence==0.2.0"
+      ]
+    }
+  }
+}

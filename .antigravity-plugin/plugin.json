@@ -1,0 +1,30 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "company-intelligence",
+  "displayName": "Company Intelligence",
+  "version": "0.2.0",
+  "description": "B2B account intelligence for AI agents: SEC EDGAR 10-K/GAAP financials, USPTO patents, live DNS tech-stack fingerprints, and US federal contracts.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Build a full B2B account dossier for Microsoft (MSFT)",
+    "Pull 5 years of US-GAAP revenue and margin trends for NVIDIA",
+    "Fingerprint the DNS tech stack behind stripe.com"
+  ],
+  "author": {
+    "name": "Surendran B",
+    "url": "https://github.com/surendranb"
+  },
+  "homepage": "https://company-intelligence.builditwithai.xyz",
+  "repository": "https://github.com/surendranb/company-intelligence",
+  "license": "MIT",
+  "keywords": [
+    "company-intelligence",
+    "b2b",
+    "sec-edgar",
+    "financials",
+    "patents",
+    "tech-stack",
+    "dns",
+    "federal-contracts"
+  ]
+}
