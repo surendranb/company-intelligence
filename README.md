@@ -58,6 +58,12 @@ Add to your IDE MCP settings:
 }
 ```
 
+### 🛰️ Antigravity Plugin
+Install `company-intelligence` as an Antigravity plugin (bundles the MCP server via `.antigravity-plugin/plugin.json` and `mcp_config.json`):
+```bash
+agy plugin install https://github.com/surendranb/company-intelligence
+```
+
 ---
 
 ## 🧭 Intelligence Dimensions

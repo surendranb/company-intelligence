@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Company Intelligence">
+  <defs>
+    <linearGradient id="ci-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0F172A"/>
+      <stop offset="1" stop-color="#0E7490"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#ci-bg)"/>
+  <rect x="30" y="62" width="14" height="34" rx="3" fill="#FFFFFF"/>
+  <rect x="52" y="48" width="14" height="48" rx="3" fill="#FFFFFF"/>
+  <rect x="74" y="34" width="14" height="62" rx="3" fill="#FFFFFF"/>
+  <circle cx="91" cy="34" r="7" fill="#5EEAD4"/>
+  <rect x="28" y="100" width="72" height="6" rx="3" fill="#5EEAD4" opacity="0.85"/>
+</svg>
