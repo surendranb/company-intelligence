@@ -1,5 +1,5 @@
 ---
-name: company_dossier_skill
+name: company-dossier
 description: Tactical operational playbook for generating exhaustive B2B account dossiers, financial tables, patent velocity charts, and tech stack fingerprints.
 version: "1.0.0"
 ---

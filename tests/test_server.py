@@ -57,7 +57,7 @@ def test_get_federal_contracts():
 
 def test_skills_tools():
     s_list = skills_list()
-    assert "company_dossier_skill" in s_list
+    assert "company-dossier" in s_list
 
     s_read = skill_read("company_dossier_skill")
     assert "Company Intelligence Playbook" in s_read
@@ -68,9 +68,9 @@ def test_skills_tools_fallback_when_local_dir_missing(monkeypatch):
     from pathlib import Path
     monkeypatch.setattr(cis, "_LOCAL_SKILLS_DIR", Path("/nonexistent/skills"))
     
-    # skills_list still lists company_dossier_skill from registry
+    # skills_list still lists canonical skill names from the registry
     s_list = cis.skills_list()
-    assert "company_dossier_skill" in s_list
+    assert "company-dossier" in s_list
 
 
 def test_intent_parameter_support():

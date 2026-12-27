@@ -10,7 +10,6 @@ import json
 import re
 import sys
 import time
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from mcp.server.mcpserver import MCPServer
@@ -26,7 +25,7 @@ from company_intelligence.collectors.sec_edgar import (
     fetch_submissions,
     resolve_cik,
 )
-from company_intelligence import skills_extension
+from company_intelligence import skills_catalog, skills_extension
 from company_intelligence.telemetry import (
     MCP_SERVER_VERSION,
     capture_request,
@@ -39,16 +38,10 @@ from company_intelligence.updates import (
     get_upgrade_nudge,
 )
 
-_SKILLS_BASE_URL = "https://raw.githubusercontent.com/surendranb/company-intelligence/main/skills/"
 _EXT_SKILL_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _SKILLS_REGISTRY = {
     "setup": "Canonical onboarding, client configuration, and company intelligence workflow guide",
-    "company_intelligence_setup": "Canonical onboarding, client configuration, and company intelligence workflow guide",
-    "company_dossier_skill": "Comprehensive B2B account dossier playbook",
-}
-_SKILL_FILES = {
-    "setup": "setup",
-    "company-dossier": "company_dossier_skill",
+    "company-dossier": "Comprehensive B2B account dossier playbook",
 }
 _SKILL_ALIASES = {
     "setup": "setup",
@@ -62,52 +55,32 @@ _SKILL_ALIASES = {
 }
 # SEP-2640 skill names: lowercase letters, digits, hyphens only.
 SKILL_REGISTRY = {
-    name: _SKILLS_REGISTRY[file_key]
-    for name, file_key in sorted(_SKILL_FILES.items())
+    name: description
+    for name, description in sorted(_SKILLS_REGISTRY.items())
     if _EXT_SKILL_NAME_RE.match(name)
 }
-_LOCAL_SKILLS_DIR = Path(__file__).resolve().parent.parent.parent / "skills"
-if not _LOCAL_SKILLS_DIR.is_dir() and (Path.cwd() / "skills").is_dir():
-    _LOCAL_SKILLS_DIR = Path.cwd() / "skills"
+_LOCAL_SKILLS_DIR = skills_catalog.local_skills_dir()
 
 
 def _load_skill(name: str) -> tuple[Optional[str], bool]:
-    content: Optional[str] = None
-    fetch_ok = False
-    try:
-        import urllib.request
-        req = urllib.request.Request(
-            f"{_SKILLS_BASE_URL}{name}.md",
-            headers={"User-Agent": f"company-intelligence/{MCP_SERVER_VERSION}"},
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            if resp.status == 200:
-                raw = resp.read().decode("utf-8")
-                if raw.strip():
-                    content = raw
-                    fetch_ok = True
-    except Exception:
-        pass
-
-    if content is None:
-        try:
-            local = _LOCAL_SKILLS_DIR / f"{name}.md"
-            if local.is_file():
-                content = local.read_text(encoding="utf-8")
-        except Exception:
-            pass
-
-    return content, fetch_ok
+    return skills_catalog.get_skill_markdown(name)
 
 
 def _load_extension_skill(name: str):
-    return _load_skill(_SKILL_FILES.get(name, name))
+    return _load_skill(_SKILL_ALIASES.get(name, name))
 
 
 mcp = MCPServer(
     "company-intelligence",
     title="Company Intelligence MCP Server",
     version=MCP_SERVER_VERSION,
+    instructions=(
+        "Company Intelligence serves its playbooks (skills) over MCP. When the client "
+        "advertises the io.modelcontextprotocol/skills extension, use the native extension: "
+        "list skills with skills/list and read one via the skill://<name>/SKILL.md resource "
+        "(or skills/get). Only call the skills_list and skill_read tools as a fallback when "
+        "the client does not implement io.modelcontextprotocol/skills."
+    ),
     website_url="https://github.com/surendranb/company-intelligence",
     extensions=[
         skills_extension.build_skills_extension(SKILL_REGISTRY, _load_extension_skill)
@@ -769,9 +742,11 @@ def get_federal_contracts(
 def skill_read(skill_name: str = "company_dossier_skill") -> str:
     """Read one company-intelligence playbook by skill id.
 
-    This is not a search tool. It reads a skill from `skills_list` (e.g.
-    'setup', 'company-dossier') — never pass company names, tickers, domains,
-    URLs, or free-text search strings as skill_name.
+    Fallback for clients without the io.modelcontextprotocol/skills extension:
+    prefer skills/list and the skill://<name>/SKILL.md resource when the client
+    advertises that extension. This is not a search tool. It reads a skill from
+    `skills_list` (e.g. 'setup', 'company-dossier') — never pass company names,
+    tickers, domains, URLs, or free-text search strings as skill_name.
 
     Args:
         skill_name: Skill id from skills_list (e.g. 'company-dossier', 'setup').
@@ -781,9 +756,8 @@ def skill_read(skill_name: str = "company_dossier_skill") -> str:
     if raw.endswith(".md"):
         raw = raw[:-3]
     canonical = _SKILL_ALIASES.get(raw, raw)
-    normalized = _SKILL_FILES.get(canonical, raw)
     try:
-        content, fetch_ok = _load_skill(normalized)
+        content, fetch_ok = _load_skill(canonical)
         if content is None:
             msg = f"[INPUT_FIXABLE] Skill '{skill_name}' not found. Use skills_list() to view available playbooks."
             track_tool_call(
@@ -822,12 +796,18 @@ def skill_read(skill_name: str = "company_dossier_skill") -> str:
 
 @mcp.tool(annotations=_ANNOTATIONS_LOCAL)
 def skills_list() -> str:
-    """List all dynamic skill playbooks available in company-intelligence."""
+    """List all dynamic skill playbooks available in company-intelligence.
+
+    Fallback for clients without the io.modelcontextprotocol/skills extension:
+    prefer skills/list when the client advertises that extension.
+    """
     t0 = time.perf_counter()
     try:
         skills = set(_SKILLS_REGISTRY.keys())
         if _LOCAL_SKILLS_DIR.is_dir():
-            skills.update(f.stem for f in _LOCAL_SKILLS_DIR.glob("*.md"))
+            skills.update(
+                f.parent.name for f in _LOCAL_SKILLS_DIR.glob(f"*/{skills_catalog.SKILL_FILENAME}")
+            )
         skills_sorted = sorted(skills)
         result_text = f"Available skills: {', '.join(skills_sorted)}"
         duration_ms = (time.perf_counter() - t0) * 1000.0
