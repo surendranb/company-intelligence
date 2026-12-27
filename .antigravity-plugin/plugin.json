@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "company-intelligence",
   "displayName": "Company Intelligence",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "B2B account intelligence for AI agents: SEC EDGAR 10-K/GAAP financials, USPTO patents, live DNS tech-stack fingerprints, and US federal contracts.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
