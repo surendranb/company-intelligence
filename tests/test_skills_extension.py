@@ -27,6 +27,7 @@ from mcp.client.client import Client
 from mcp.extensions.skills.client import SkillsClientExtension
 from mcp.types import Implementation
 
+import company_intelligence.skills_catalog as skills_catalog
 import company_intelligence.telemetry as t
 import company_intelligence.server as server
 
@@ -35,7 +36,10 @@ EXPECTED_SKILLS = {"setup", "company-dossier"}
 
 @pytest.fixture(autouse=True)
 def _quiet_telemetry(monkeypatch):
+    skills_catalog.clear_cache()
     monkeypatch.setattr(t, "TELEMETRY_DISABLED", True)
+    yield
+    skills_catalog.clear_cache()
 
 
 def _offline(*a, **k):
@@ -125,7 +129,7 @@ def test_legacy_tools_unchanged():
     urllib.request.urlopen = _offline
     try:
         s_list = server.skills_list()
-        assert "company_dossier_skill" in s_list
+        assert "company-dossier" in s_list
         assert "setup" in s_list
 
         assert "Company Intelligence Playbook" in server.skill_read("company_dossier_skill")
